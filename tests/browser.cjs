@@ -243,9 +243,14 @@ async function main(){
             description:"押金退還",amount:2222,settlement_date:H.addDays(cycle,-5),
             due_date:cycle,status:"pending"},
           {id:"refund-current-paid",kind:"refund",party:"本期退款已付",property_label:"D104",
-            description:"已完成押金退還",amount:2000,settlement_date:H.addDays(cycle,-5),
+            description:"退租退款｜押金1800－費用與扣款＋加回款項＝2000元",amount:2000,settlement_date:H.addDays(cycle,-5),
             due_date:cycle,status:"paid",paid_date:cycle}
-        ]},finance:{accounts:[]},vault:{properties:[]}
+        ],checkouts:[{id:"checkout-current-paid",room:"D104",checkout_date:H.addDays(cycle,-5),
+          deposit:1800,electricity_fee:100,credit_items:[{label:"網路費返還",amount:300}],refund_amount:2000}]},
+        finance:{accounts:[
+          {id:"vendor-old-paid",bank_code:"808",bank_name:"玉山銀行",bank_account_last4:"1234"},
+          {id:"refund-current-paid",bank_code:"006",bank_name:"合作金庫",bank_account:"0000000000000"}
+        ]},vault:{properties:[]}
       });
       document.querySelector('#unlock').click();
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -263,7 +268,28 @@ async function main(){
       document.querySelector('#keyword').value='本期退款已付';
       document.querySelector('#keyword').dispatchEvent(new Event('input'));
       const search=HouseHistoryDebug.filtered();
+      Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+        writeText:async value=>{window.__historyCopied=value}
+      }});
+      document.body.classList.remove("can-edit");
+      document.body.classList.add("supervisor-view");
+      const copy=document.querySelector('[data-copy-id="refund-current-paid"]');
+      const edit=document.querySelector('[data-payment-id="refund-current-paid"]');
+      const copyVisible=Boolean(copy)&&getComputedStyle(copy).display!=="none";
+      const editHidden=Boolean(edit)&&getComputedStyle(edit).display==="none";
+      copy?.click();
+      await new Promise(resolve=>setTimeout(resolve,30));
+      const refundCopy=window.__historyCopied;
+      document.querySelector("#clearFilters").click();
+      document.querySelector('[data-copy-id="vendor-old-paid"]')?.click();
+      await new Promise(resolve=>setTimeout(resolve,30));
+      const vendorCopy=window.__historyCopied;
+      const pendingCopyExists=Boolean(document.querySelector('[data-copy-id="vendor-old-pending"]'));
+      document.querySelector('[data-copy-id="current-fund"]')?.click();
+      await new Promise(resolve=>setTimeout(resolve,30));
+      const pettyCopy=window.__historyCopied;
       return {
+        copyVisible,editHidden,refundCopy,vendorCopy,pettyCopy,pendingCopyExists,
         includedByDefault,
         archiveIds:archive.map(x=>x.id).sort(),
         archiveAmount,archivePaidCount,priorOnly:priorOnly.map(x=>x.id).sort(),
@@ -282,6 +308,18 @@ async function main(){
     assert.equal(historyCheck.refundCount,1);
     assert.deepEqual(historyCheck.searchIds,['refund-current-paid']);
     assert.equal(historyCheck.cycle,historyCheck.expected);
+    assert.equal(historyCheck.copyVisible,true);
+    assert.equal(historyCheck.editHidden,true);
+    assert.equal(historyCheck.pendingCopyExists,false);
+    assert.match(historyCheck.refundCopy,/押金1800－電費100＋網路費返還300＝2000元/);
+    assert.match(historyCheck.refundCopy,/金額：\$2,000/);
+    assert.match(historyCheck.refundCopy,/銀行：006（合作金庫）/);
+    assert.match(historyCheck.refundCopy,/銀行帳號：0000000000000/);
+    assert.match(historyCheck.refundCopy,/付款狀態：已退款/);
+    assert.ok(historyCheck.refundCopy.includes("實際退款日："));
+    assert.match(historyCheck.vendorCopy,/付款狀態：已付款/);
+    assert.match(historyCheck.vendorCopy,/銀行帳號：末四碼 1234/);
+    assert.match(historyCheck.pettyCopy,/付款狀態：已記帳/);
 
     await p.goto(origin+'/weekly-accounting.html');
     await p.waitForLoadState('networkidle');
