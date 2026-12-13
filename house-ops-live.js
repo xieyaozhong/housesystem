@@ -128,8 +128,20 @@ function checkoutAvailability(date,day=taiwanToday()){
  return {status:day>date?"vacant":day===date?"checkout_today":"scheduled",
   vacancy_date:tomorrow,available:day>date};
 }
-const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
-const ub64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+// Keep both the inner file encoding and the outer AES-GCM envelope within
+// mobile argument limits and Firestore's 120,000-character ciphertext rule.
+const RECEIPT_CHUNK_V1=60*1024,RECEIPT_LIMIT=2*1024*1024,BLOB_MARKER="~blob-v1";
+function b64(input){
+ const bytes=input instanceof Uint8Array?input:new Uint8Array(input);
+ let binary="";
+ for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ return btoa(binary);
+}
+function ub64(value){
+ const binary=atob(value),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
+ return bytes;
+}
 let s=null,app=null,auth=null,db=null,F=null,A=null,unsubscribe=null,authUnsubscribe=null,initPromise=null;
 let patches=new Map(),serial=Promise.resolve(),connection=0,lastClientTimestamp=0;
 let watchedDay="",dayCheckTimer=null;
@@ -278,6 +290,13 @@ function applyPatch(session,p){
   const fees=(ops.management_fees||=[]);
   const index=fees.findIndex(x=>x.id===fee.id);
   if(index===-1)fees.push(fee);else fees[index]=fee;
+ }else if(p.kind==="account"&&p.changes?.row?.kind==="management_fee_receipt"){
+  if(p.changes.row.id!==p.key||p.changes.row.created_at!==p.updated_at)return;
+  let receipt;
+  try{receipt=normalizeReceipt(p.changes.row)}catch{return}
+  const receipts=(ops.management_fee_receipts||=[]);
+  const index=receipts.findIndex(x=>x.id===receipt.id);
+  if(index===-1)receipts.push(receipt);else receipts[index]=receipt;
  }else if(p.kind==="account"){
   const row=p.changes?.row;
   if(!row||row.id!==p.key||row.kind!=="vendor")return;
@@ -367,10 +386,10 @@ async function hash(kind,key){
  const prefix=kind==="room"?"r":"p";
  return prefix+"-"+Array.from(h,x=>x.toString(16).padStart(2,"0")).join("");
 }
-async function encrypted(p){
+async function encrypted(p,key=s.key){
  const iv=crypto.getRandomValues(new Uint8Array(12));
  const raw=te.encode(JSON.stringify(p));
- const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},s.key,raw);
+ const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,raw);
  return {v:1,iv:b64(iv),ct:b64(ct),type:"ops-edit-v1",clientUpdatedAt:p.updated_at,updatedAt:F.serverTimestamp()};
 }
 async function decrypt(doc,key){
@@ -481,7 +500,9 @@ async function subscribe(){
  const remembered=localStorage.getItem(REMEMBER_KEY)==="yes";
  const g=connection, session=s, cryptoKey=session.key;
  status("connecting",role==="editor"?"正在同步管理員加密修改紀錄…":"正在取得加密更新並用家總管密碼解鎖…",{user:current?.email||"",role,remembered});
- unsubscribe=F.onSnapshot(F.collection(db,COLL),{includeMetadataChanges:true},snapshot=>{
+ // All records have clientUpdatedAt. Only receipt file parts use this marker.
+ const ledger=F.query(F.collection(db,COLL),F.where("clientUpdatedAt","!=",BLOB_MARKER));
+ unsubscribe=F.onSnapshot(ledger,{includeMetadataChanges:true},snapshot=>{
   serial=serial.then(async()=>{
    if(g!==connection||s!==session)return;
    if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){
@@ -542,13 +563,16 @@ function writable(){
  if(!db||!auth?.currentUser)throw Error("請先在管理員裝置登入 Firebase。");
  if(state.mode!=="online"||!navigator.onLine)throw Error("尚未取得雲端同步確認，請確認網路與 Firebase 權限");
 }
+function applySaved(rows){
+ for(const p of rows)patches.set(p.kind+":"+norm(p.key),p);
+ render();
+ status("online","編輯模式｜資料已儲存至 Firebase，其他已連線裝置將自動更新。",{lastSync:new Date().toISOString(),count:patches.size,role:"editor"});
+}
 async function save(p){
  writable();
  const id=await hash(p.kind,p.key),doc=F.doc(db,COLL,id),data=await encrypted(p);
  await F.setDoc(doc,data);
- patches.set(p.kind+":"+norm(p.key),p);
- render();
- status("online","編輯模式｜資料已儲存至 Firebase，其他已連線裝置將自動更新。",{lastSync:new Date().toISOString(),count:patches.size,role:"editor"});
+ applySaved([p]);
  return p;
 }
 async function deleteVacancy(room){
@@ -607,17 +631,94 @@ function normalizeManagementFee(data){
  if(typeof paid_through!=="string"||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(paid_through))throw Error("請填寫有效的已繳截止年月");
  return {id,kind:"management_fee",property_label,amount,period_months,paid_through};
 }
-async function saveManagementFee(data){
+function normalizeReceipt(data){
+ const {id,name,mime,size,created_at}=data;
+ if(typeof id!=="string"||!/^mfr-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))throw Error("收據編號不正確");
+ const fee=normalizeManagementFee({...data,id:data.fee_id});
+ if(typeof name!=="string"||!name.trim()||name.length>255||/[\\/\x00-\x1f\x7f]/.test(name))throw Error("請選擇有效的收據檔名");
+ if(!["image/jpeg","application/pdf"].includes(mime))throw Error("只支援 JPEG 圖片或 PDF 收據");
+ if(!Number.isInteger(size)||size<1||size>RECEIPT_LIMIT)throw Error("收據不可為空，檔案大小上限為 2 MB");
+ if(typeof created_at!=="string"||!Number.isFinite(Date.parse(created_at))||new Date(created_at).toISOString()!==created_at)throw Error("收據時間不正確");
+ return {...fee,id,kind:"management_fee_receipt",fee_id:fee.id,name:name.trim(),mime,size,created_at};
+}
+function verifyReceiptBytes(mime,bytes){
+ const signature=mime==="image/jpeg"?[0xff,0xd8,0xff]:[0x25,0x50,0x44,0x46,0x2d];
+ if(!signature.every((n,i)=>bytes[i]===n))throw Error("收據內容與檔案格式不符，請重新選擇圖片或 PDF");
+}
+async function commitReceipt(fee,attachment,feePatch){
+ const session=s,g=connection;
+ if(!(attachment?.bytes instanceof Uint8Array))throw Error("請選擇收據檔案");
+ const id="mfr-"+crypto.randomUUID(),created_at=nextTimestamp();
+ const receipt=normalizeReceipt({...fee,id,fee_id:fee.id,created_at,
+  name:attachment.name,mime:attachment.mime,size:attachment.bytes.length});
+ const bytes=new Uint8Array(attachment.bytes);
+ verifyReceiptBytes(receipt.mime,bytes);
+ // One immutable receipt per upload. Keep the original coverage and amount
+ // even when another payment advances the property's paid-through month.
+ const metadata={v:1,kind:"account",key:id,updated_at:created_at,changes:{row:receipt}};
+ const visible=feePatch?[feePatch,metadata]:[metadata],batch=F.writeBatch(db);
+ async function add(p,isPart=false){
+  const doc=F.doc(db,COLL,await hash(p.kind,p.key));
+  const data=await encrypted(p,session.key);
+  if(isPart)data.clientUpdatedAt=BLOB_MARKER;
+  batch.set(doc,data);
+ }
+ for(const patch of visible)await add(patch);
+ // The account envelope lets older apps decrypt and skip non-vendor rows.
+ for(let offset=0,index=0;offset<bytes.length;offset+=RECEIPT_CHUNK_V1,index++){
+  const key=id+"-"+index;
+  const row={kind:"management_fee_receipt_part",id:key,receipt_id:id,index,
+   data:b64(bytes.subarray(offset,offset+RECEIPT_CHUNK_V1))};
+  await add({v:1,kind:"account",key,updated_at:created_at,changes:{row}},true);
+ }
+ if(session!==s||g!==connection)throw Error("同步連線已變更，請重新上傳收據");
+ writable();
+ await batch.commit();
+ if(session===s&&g===connection)applySaved(visible);
+ return receipt;
+}
+async function saveManagementFee(data,attachment){
  writable();
  const id=data.id||("mf-"+crypto.randomUUID());
  const row=normalizeManagementFee({...data,id});
- return save({v:1,kind:"account",key:id,updated_at:nextTimestamp(),changes:{row}});
+ const patch={v:1,kind:"account",key:id,updated_at:nextTimestamp(),changes:{row}};
+ if(attachment==null)return save(patch);
+ await commitReceipt(row,attachment,patch);
+ return patch;
+}
+async function saveManagementFeeReceipt(fee,attachment){
+ writable();
+ return commitReceipt(normalizeManagementFee(fee),attachment);
+}
+async function readManagementFeeReceipt(id){
+ const session=s,g=connection;
+ if(!session?.key||!db)throw Error("請先解鎖並同步管理費紀錄");
+ const entry=session.ops.management_fee_receipts?.find(r=>r.id===id);
+ if(!entry)throw Error("找不到這張管理費收據");
+ const receipt=normalizeReceipt(entry),bytes=new Uint8Array(receipt.size);
+ const count=Math.ceil(receipt.size/RECEIPT_CHUNK_V1);
+ await Promise.all(Array.from({length:count},async(_,index)=>{
+  const key=id+"-"+index,offset=index*RECEIPT_CHUNK_V1;
+  const size=Math.min(RECEIPT_CHUNK_V1,receipt.size-offset);
+  const doc=await F.getDoc(F.doc(db,COLL,await hash("account",key)));
+  if(!doc.exists()||doc.data().clientUpdatedAt!==BLOB_MARKER)throw Error("收據檔案不完整，請重新同步");
+  const p=await decrypt(doc,session.key),row=p.changes.row;
+  if(p.kind!=="account"||p.key!==key||p.updated_at!==receipt.created_at||
+     row?.kind!=="management_fee_receipt_part"||row.id!==key||row.receipt_id!==id||row.index!==index||
+     typeof row.data!=="string"||row.data.length!==Math.ceil(size/3)*4)throw Error("收據檔案驗證失敗");
+  const part=ub64(row.data);
+  if(part.length!==size)throw Error("收據檔案大小不符");
+  bytes.set(part,offset);
+ }));
+ if(session!==s||g!==connection)throw Error("同步連線已變更，請重新開啟收據");
+ verifyReceiptBytes(receipt.mime,bytes);
+ return bytes;
 }
 async function saveAccount(data){
  const originalId=String(data.id||"").trim();
  const id=originalId||("vendor-web-"+Date.now()+"-"+Math.random().toString(36).slice(2,8));
  // Firestore document IDs use a normalized key shared by all account subtypes.
- if(!/^[A-Za-z0-9_.-]{1,150}$/.test(id)||/^MF[A-F0-9]{32}$/.test(norm(id)))throw Error("帳務編號格式不正確");
+ if(!/^[A-Za-z0-9_.-]{1,150}$/.test(id)||/^MF(?:[A-F0-9]{32}|R[A-F0-9]{32}\d{0,2})$/.test(norm(id)))throw Error("帳務編號格式不正確");
  if(originalId&&s?.ops?.weekly_accounts?.some(x=>x.id===id&&x.kind!=="vendor"))throw Error("退租退款請至退租頁面修改");
  const party=safeText(data.party,150),item=safeText(data.description,1200),property=safeText(data.property_label,200);
  if(!party||!item)throw Error("請輸入收款人與項目說明");
@@ -741,7 +842,7 @@ async function saveVacancyOrder(order){
  return save({v:1,kind:"vacancy_order",key:"global",updated_at:nextTimestamp(),
   changes:{order:keys}});
 }
-window.HouseOpsLive={connect,prepare,getStatus:()=>({...state}),login,logout,configure,saveRoom,savePayment,saveAccount,saveManagementFee,normalizeManagementFee,saveCheckout,savePetty,saveVacancyOrder,deleteVacancy,calculateCheckout,checkoutAvailability,refundFormula,refundFormulaFromRecord,
+window.HouseOpsLive={connect,prepare,getStatus:()=>({...state}),login,logout,configure,saveRoom,savePayment,saveAccount,saveManagementFee,normalizeManagementFee,saveManagementFeeReceipt,readManagementFeeReceipt,saveCheckout,savePetty,saveVacancyOrder,deleteVacancy,calculateCheckout,checkoutAvailability,refundFormula,refundFormulaFromRecord,
  defaultEmail:DEFAULT_EDITOR,defaultFirebaseConfig:()=>({...DEFAULT_FIREBASE_CONFIG}),rememberOnThisDevice:()=>localStorage.getItem(REMEMBER_KEY)!=="no"};
 for(const name of ["unlock","auto","loadWithKey"]){
  const original=api[name];

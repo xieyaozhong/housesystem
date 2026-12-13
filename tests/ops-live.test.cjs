@@ -24,8 +24,17 @@ function fixture(role="editor",options={}){
  const user={uid:"test-"+role,email:role==="editor"?"admin@example.com":"viewer@example.com",
   getIdTokenResult:async()=>({claims:{email:role==="editor"?"admin@example.com":"viewer@example.com",email_verified:true}})};
  const identity={currentUser:role==="guest"?null:user,authStateReady:async()=>{}};
- const publish=listener=>listener({metadata:{fromCache:false,hasPendingWrites:false},
-  docs:[...saved].map(([id,value])=>({id,data:()=>value}))});
+ const reads=[],batches=[],snapshots=[];
+ const snapshotDoc=(id,value)=>({id,exists:()=>value!==undefined,data:()=>value});
+ const publish=({ref,callback})=>{
+  const docs=[...saved].filter(([,value])=>!ref.filter||ref.filter(value)).map(([id,value])=>snapshotDoc(id,value));
+  snapshots.push(docs.map(d=>d.id));
+  callback({metadata:{fromCache:false,hasPendingWrites:false},docs});
+ };
+ function commit(writes){
+  for(const [id,value] of writes)saved.set(id,value);
+  for(const listener of listeners)queueMicrotask(()=>publish(listener));
+ }
  const appSDK={getApps:()=>[],initializeApp:()=>({name:"housesystem-sync"})};
  const authSDK={getAuth:()=>identity,authStateReady:async()=>{},
   browserLocalPersistence:"LOCAL",browserSessionPersistence:"SESSION",
@@ -33,12 +42,25 @@ function fixture(role="editor",options={}){
   onAuthStateChanged:(_auth,cb)=>{queueMicrotask(cb);return ()=>{}},
   signInWithEmailAndPassword:async()=>({user}),signOut:async()=>{identity.currentUser=null}};
  const dbSDK={getFirestore:()=>({}),collection:()=>({}),doc:(_,__,id)=>({id}),
-  onSnapshot:(_ref,_opts,callback)=>{
-   listeners.add(callback);queueMicrotask(()=>publish(callback));
-   return()=>listeners.delete(callback)
+  where:(field,op,expected)=>{
+   assert.equal(op,"!=");
+   return data=>Object.hasOwn(data,field)&&data[field]!==expected;
   },
-  setDoc:async(ref,value)=>{saved.set(ref.id,value);
-   for(const callback of listeners)queueMicrotask(()=>publish(callback));
+  query:(collection,filter)=>({...collection,filter}),
+  onSnapshot:(ref,_opts,callback)=>{
+   const listener={ref,callback};
+   listeners.add(listener);queueMicrotask(()=>publish(listener));
+   return()=>listeners.delete(listener)
+  },
+  getDoc:async ref=>{reads.push(ref.id);return snapshotDoc(ref.id,saved.get(ref.id))},
+  setDoc:async(ref,value)=>commit([[ref.id,value]]),
+  writeBatch:()=>{
+   const writes=[];
+   return {set:(ref,value)=>writes.push([ref.id,value]),commit:async()=>{
+    batches.push(writes.map(([id])=>id));
+    if(options.failBatch)throw Error("batch rejected");
+    commit(writes);
+   }};
   },serverTimestamp:()=>new Date()};
  const api={unlock:async()=>null,auto:async()=>null,loadWithKey:async()=>null};
  const window={HouseSecureApp:api,HouseCore:{
@@ -55,7 +77,7 @@ function fixture(role="editor",options={}){
   addEventListener:()=>{},
   setInterval:fn=>{timers.push(fn);return timers.length},
   dispatchEvent:e=>events.push(e)};
- const sandbox={window,localStorage,crypto:webcrypto,TextEncoder,TextDecoder,btoa,atob,CustomEvent:
+ const sandbox={window,localStorage,crypto:webcrypto,Uint8Array,TextEncoder,TextDecoder,btoa,atob,CustomEvent:
   class{constructor(type,options){this.type=type;this.detail=options?.detail}},
   navigator:{onLine:true},location:{reload:()=>{}},queueMicrotask,Promise,
   Date:options.fixedNow?SimulatedDate:Date,Intl,Map,Set,Error,Number,String,Array,Object};
@@ -66,7 +88,7 @@ function fixture(role="editor",options={}){
    weekly_accounts:[{id:"refund-fengjia701-20261029",kind:"refund",property_label:"逢甲701",
     settlement_date:"2026-10-29",status:"pending"}]},
    vault:{properties:[{code:"平德501",address:"舊址"}]},finance:{accounts:[]}});
- return {live:window.HouseOpsLive,store:saved,state,events,preferences,persistence,
+ return {live:window.HouseOpsLive,store:saved,state,events,preferences,persistence,reads,batches,snapshots,
   getSavedConfig:()=>storedConfig,getPetty:()=>window.HOUSE_PETTY_CASH_DATA?.entries||[],
   advanceClock:iso=>{simulatedTime=Date.parse(iso);for(const fn of timers)fn()},tick:()=>timers.forEach(fn=>fn())};
 }
@@ -264,6 +286,122 @@ test("Only valid property, whole-dollar fee, period and paid-through month can b
  }
  assert.equal(x.store.size,0);
  assert.equal(session.ops.management_fees,undefined);
+});
+
+const sampleFee=()=>({id:"mf-"+webcrypto.randomUUID(),property_label:"測試社區",amount:1300,period_months:3,paid_through:"2030-09"});
+function jpeg(size=512){
+ const bytes=new Uint8Array(size);
+ bytes.set([0xff,0xd8,0xff]);
+ for(let i=3;i<size;i++)bytes[i]=i%251;
+ return {name:"收據範例.jpg",mime:"image/jpeg",bytes};
+}
+test("A fee and multi-part receipt commit once, syncing only metadata until a supervisor opens it",async()=>{
+ const key=await webcrypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+ const x=fixture(),session=x.state(key);await x.live.connect(session);await online(x.live);
+ const fee=sampleFee(),file=jpeg(125001);
+ const patch=await x.live.saveManagementFee(fee,file);
+ assert.equal(patch.key,fee.id);
+ assert.equal(x.batches.length,1);
+ assert.equal(x.batches[0].length,5);
+ assert.equal(x.store.size,5);
+ assert.equal(x.snapshots.at(-1).length,2);
+ assert.equal(x.reads.length,0);
+ const receipt=session.ops.management_fee_receipts[0];
+ assert.equal(receipt.fee_id,fee.id);
+ assert.equal(receipt.name,file.name);
+ assert.equal(receipt.size,file.bytes.length);
+ assert.equal(receipt.paid_through,fee.paid_through);
+ assert.equal(receipt.mime,file.mime);
+ assert.equal(receipt.amount,fee.amount);
+ assert.equal(receipt.period_months,fee.period_months);
+ assert.ok(JSON.stringify(receipt).length<512);
+ for(const [id,doc] of x.store){
+  assert.match(id,/^p-[a-f0-9]{64}$/);
+  assert.deepEqual(Object.keys(doc).sort(),["clientUpdatedAt","ct","iv","type","updatedAt","v"]);
+  assert.equal(doc.type,"ops-edit-v1");
+  assert.equal(doc.v,1);
+  assert.ok(doc.ct.length<=120000&&doc.iv.length<=100&&doc.clientUpdatedAt.length<=50);
+  assert.doesNotMatch(JSON.stringify(doc),/收據範例|測試社區|management_fee|2030-09/);
+  const raw=await webcrypto.subtle.decrypt({name:"AES-GCM",iv:Buffer.from(doc.iv,"base64")},key,Buffer.from(doc.ct,"base64"));
+  const p=JSON.parse(new TextDecoder().decode(raw));
+  assert.equal(p.kind,"account");
+  assert.notEqual(p.changes.row.kind,"vendor");
+  assert.equal(p.changes.row.id,p.key);
+  if(doc.clientUpdatedAt==="~blob-v1"){
+   assert.equal(p.changes.row.kind,"management_fee_receipt_part");
+   assert.ok(Buffer.from(p.changes.row.data,"base64").length<=62*1024);
+   assert.equal(x.snapshots.at(-1).includes(id),false);
+  }
+ }
+ const guest=fixture("guest",{sharedStore:x.store}),other=guest.state(key);
+ await guest.live.connect(other);await online(guest.live);
+ assert.equal(guest.live.getStatus().count,2);
+ assert.equal(guest.reads.length,0);
+ assert.equal(other.ops.management_fee_receipts.length,1);
+ assert.equal(other.ops.management_fee_receipts[0].id,receipt.id);
+ assert.deepEqual(await guest.live.readManagementFeeReceipt(receipt.id),file.bytes);
+ assert.equal(guest.reads.length,3);
+ await assert.rejects(guest.live.readManagementFeeReceipt("invalid"),/找不到/);
+ assert.equal(guest.reads.length,3);
+ await assert.rejects(guest.live.saveManagementFeeReceipt(fee,file),/唯讀/);
+ await assert.rejects(guest.live.saveManagementFee(fee,file),/唯讀/);
+ assert.equal(guest.batches.length,0);
+});
+
+test("Seeded properties accept multiple receipts without altering coverage, payables or prior periods",async()=>{
+ const key=await webcrypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+ const x=fixture(),session=x.state(key);await x.live.connect(session);await online(x.live);
+ const ledgers=s=>JSON.stringify([s.ops.weekly_accounts,s.ops.checkouts,s.finance.accounts,x.getPetty()]);
+ const before=ledgers(session);
+ const fee=sampleFee(),pdf={name:"附件.pdf",mime:"application/pdf",bytes:new TextEncoder().encode("%PDF-1.7\n%%EOF")};
+ const first=await x.live.saveManagementFeeReceipt(fee,pdf);
+ const second=await x.live.saveManagementFeeReceipt(fee,jpeg());
+ assert.notEqual(first.id,second.id);
+ assert.equal(session.ops.management_fees,undefined);
+ assert.equal(x.store.size,4);
+ assert.equal(session.ops.management_fee_receipts.length,2);
+ const later={...fee,amount:1750,paid_through:"2030-12"};
+ await x.live.saveManagementFee(later,jpeg());
+ assert.equal(session.ops.management_fee_receipts.length,3);
+ assert.equal(session.ops.management_fees[0].amount,later.amount);
+ const old=session.ops.management_fee_receipts.find(row=>row.id===first.id);
+ assert.equal(old.paid_through,fee.paid_through);
+ assert.equal(old.amount,fee.amount);
+ assert.deepEqual(await x.live.readManagementFeeReceipt(old.id),pdf.bytes);
+ assert.equal(ledgers(session),before);
+});
+
+test("Invalid or oversized receipts and failed batches leave no partial ledger updates",async()=>{
+ const key=await webcrypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+ const x=fixture("editor",{failBatch:true}),session=x.state(key);
+ await x.live.connect(session);await online(x.live);
+ const fee=sampleFee(),file=jpeg();
+ for(const bad of [{bytes:new Uint8Array(0)},{bytes:new Uint8Array(2097153)},{bytes:[255,216,255]},
+   {bytes:new Uint8Array([255,216,0])},{mime:"text/plain"},{mime:"application/pdf"},{name:"../test.jpg"},{name:" "}]){
+  await assert.rejects(x.live.saveManagementFee(fee,{...file,...bad}));
+ }
+ await assert.rejects(x.live.saveManagementFeeReceipt({...fee,id:"bad"},file),/編號/);
+ assert.equal(x.batches.length,0);
+ await assert.rejects(x.live.saveManagementFee(fee,file),/batch rejected/);
+ await assert.rejects(x.live.saveManagementFeeReceipt(fee,file),/batch rejected/);
+ assert.equal(x.batches.length,2);
+ assert.equal(x.store.size,0);
+ assert.equal(session.ops.management_fee_receipts,undefined);
+ assert.equal(session.ops.management_fees,undefined);
+});
+
+test("A full 2 MiB receipt round trips and missing or substituted parts are rejected",async()=>{
+ const key=await webcrypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+ const x=fixture(),session=x.state(key);await x.live.connect(session);await online(x.live);
+ const file=jpeg(2*1024*1024),receipt=await x.live.saveManagementFeeReceipt(sampleFee(),file);
+ assert.deepEqual(await x.live.readManagementFeeReceipt(receipt.id),file.bytes);
+ const small=await x.live.saveManagementFeeReceipt(sampleFee(),jpeg(62000));
+ const parts=x.batches.at(-1).filter(id=>x.store.get(id).clientUpdatedAt==="~blob-v1");
+ assert.equal(parts.length,2);
+ x.store.set(parts[0],x.store.get(parts[1]));
+ await assert.rejects(x.live.readManagementFeeReceipt(small.id),/識別碼/);
+ x.store.delete(parts[0]);
+ await assert.rejects(x.live.readManagementFeeReceipt(small.id),/不完整/);
 });
 
 test("Checkout creates linked refund and vacancy; editing after payment resets stale paid date",async()=>{

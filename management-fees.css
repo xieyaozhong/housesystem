@@ -1,59 +1,206 @@
-.main { min-width: 0; }
-.account-jumps { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
+.finance-page .top { align-items:center; }
+.finance-page .top h1 { margin:0; }
+.cycle-line { display:flex; align-items:center; gap:10px; color:var(--m); font-size:14px; margin-top:5px; }
+.cycle-line span+span { font-size:12px; padding-left:10px; border-left:1px solid #3b4c5f; }
+.finance-overview {
+  background:linear-gradient(112deg,#14343c 0,#13293a 45%,#132439 88%); border:1px solid #294455;
+  border-radius:16px; padding:20px 0; grid-template-columns:1fr 1fr .82fr; gap:0; margin:22px 0;
+}
+.finance-overview .st { background:transparent; border:none; border-radius:0; padding:0 clamp(14px,3vw,40px); }
+.finance-overview .st+.st { border-left:1px solid #334a5e; }
+.finance-overview .st span { color:#b8cbdc; font-size:14px; }
+.finance-overview .st b { font-size:clamp(22px,2.2vw,32px); letter-spacing:-.025em; line-height:1.2; }
+.finance-overview #sPending { color:var(--g); }
+.account-jumps {
+  display:grid; grid-template-columns:repeat(3,1fr); background:var(--b);
+  position:sticky; top:0; z-index:5; isolation:isolate; padding:9px 5px; margin:-4px 0 14px;
+}
+.account-jumps::before { content:""; position:absolute; inset:4px 0; border-radius:14px; background:#122337; z-index:-1; border:1px solid var(--l); }
 .account-jumps a {
-  text-decoration:none; font-size:13px; color:#cfe2f7; padding:10px 14px;
-  background:#102239; border:1px solid #294463; border-radius:10px;
+  min-height:44px; color:#b4c5d7; display:flex; gap:8px; align-items:center; justify-content:center;
+  text-decoration:none; font-size:15px; font-weight:650; border-radius:10px;
 }
-.account-jumps a:hover, .account-jumps a:focus-visible { color:var(--g); border-color:var(--g); }
-.panel[id] { scroll-margin-top:12px; }
-.fee-heading { display:flex; gap:12px; align-items:center; justify-content:space-between; }
-#feeTitle { margin:5px 0 0; }
-#feeCount { font-weight:500; margin-left:6px; font-size:12px; color:#acc1d6; }
-#managementFees button { cursor:pointer; }
-#managementFees button:disabled { cursor:default; opacity:.55; }
+.account-jumps a[aria-current] { background:#70e1be; color:#0b3028; box-shadow:0 1px 4px #04151f50; }
+.account-jumps a:hover:not([aria-current]) { background:#1c3249; }
+[data-ledger-panel] { scroll-margin-top:64px; }
+.ledger-edit { padding:4px 18px; }
+.ledger-edit[open] { padding-bottom:18px; }
+.ledger-edit summary { min-height:46px; display:flex; align-items:center; gap:9px; font-size:15px; font-weight:650; color:var(--g); }
+.ledger-edit summary::-webkit-details-marker { display:none; }
+.ledger-edit summary::after { content:""; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin:-3px 4px 0 auto; }
+.ledger-edit[open] summary::after { transform:rotate(-135deg); }
+.finance-page .panel h2 { margin:0; }
+.finance-page .empty-state { text-align:center; padding:30px 10px; color:var(--m); font-size:14px; }
+.finance-page .tbl:has(tbody:empty) { display:none; }
+.finance-page .copy-btn,.finance-page .receipt-link { padding:8px 12px; font-size:14px; }
+#managementFees { color:var(--t); }
+.fee-heading,.fee-tools,.fee-files,.sheet-head,.media-actions,.media-title,#receiptPeriod,.picked-file>div:first-child {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+#managementFees button,.media-actions a {
+  padding:10px 15px; border:1px solid #345166; background:#172c40; color:#dcf0fd; font-weight:600; line-height:1.35;
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; border-radius:10px; min-height:44px; font-size:14px; text-decoration:none;
+}
+#managementFees button.editor-only,body:not(.can-edit) .fee-action,body.supervisor-view .fee-action { display:none; }
+body.can-edit:not(.supervisor-view) #managementFees button.editor-only { display:inline-flex; }
+body.can-edit:not(.supervisor-view) .fee-readonly { display:none; }
+#managementFees .action-primary,#managementFees .has-file { color:#9cf2d6; background:#143931; border-color:#286254; }
+#managementFees .action-primary:not(:disabled) { background:var(--g); color:#082e26; border-color:transparent; }
+#managementFees button:hover:not(:disabled) { filter:brightness(1.12); }
+#feeCount { color:var(--m); font-size:14px; margin-left:4px; font-weight:450; }
+#receiptSummary { margin:4px 0 0; }
+#managementFees .sub { font-size:13px; }
 #managementFees p:empty { display:none; }
-#managementFees .tbl table { min-width:0; font-variant-numeric:tabular-nums; }
-#managementFees th, #managementFees td { font-size:13px; padding:13px; }
-#managementFees th { color:#afc4da; font-weight:500; }
-#managementFees td:first-child { font-weight:700; overflow-wrap:anywhere; }
-#managementFees .money { text-align:right; white-space:nowrap; }
-#managementFees th:nth-child(2) { text-align:right; }
-#managementFees td:nth-child(4) { color:#97e6c5; }
-#managementFees td:nth-child(5) { color:#bfd2ea; }
-#managementFees tr:last-child td { border-bottom:0; }
-.fee-action { width:82px; }
-body:not(.can-edit) .fee-action, body.supervisor-view .fee-action { display:none !important; }
-#feeDialog {
-  color-scheme:dark; width:min(480px,94vw); color:var(--t); background:var(--p);
-  border-radius:18px; padding:22px; border:1px solid #36506e;
+#feeFeedback,#feeStatus,#receiptFeedback,#feeError,[data-message] { font-size:14px; margin:10px 0; line-height:1.5; }
+#receiptFeedback { color:var(--g); }
+#managementFees .error { color:var(--r); }
+.fee-tools { margin:20px 0 16px; justify-content:flex-start; }
+.fee-search { position:relative; display:block; flex:1; max-width:310px; min-width:0; }
+.fee-search .ui-icon { color:var(--m); position:absolute; left:13px; top:50%; transform:translateY(-50%); }
+#managementFees input[type=search] { padding:0 10px 0 41px; width:100%; }
+#managementFees #missingFees[aria-pressed=true] { border-color:var(--g); color:var(--g); background:#113630; }
+#managementFees .tbl table { min-width:0; }
+#managementFees .tbl th,#managementFees .tbl td { font-size:14px; padding:13px 10px; }
+#managementFees .tbl td:nth-child(1) { font-weight:650; font-size:16px; overflow-wrap:anywhere; max-width:185px; }
+#managementFees .tbl td:nth-child(1) svg { color:#85b2d1; margin-right:10px; vertical-align:-3px; }
+#managementFees .tbl :is(th,td):nth-child(2) { text-align:right; padding-right:24px; }
+#managementFees .tbl td.money { font-weight:650; font-size:16px; }
+#managementFees .tbl td:nth-child(4) { color:#92e1c7; }
+#managementFees .tbl td:nth-child(5) { color:#becfe0; }
+#managementFees .fee-files { display:table-cell; }
+#managementFees .fee-files small,.fee-readonly { font-size:13px; color:var(--m); }
+#managementFees .fee-files small { display:block; }
+#managementFees .tbl button { padding:8px 12px; font-size:14px; white-space:nowrap; }
+#managementFees .fee-action button { background:transparent; border-color:var(--l); color:#bed1e1; }
+.fee-note { margin:16px 0 0; }
+.fee-sheet {
+  background:var(--p); color:var(--t); border:1px solid #30475e; width:min(490px,95vw); max-width:none;
+  max-height:90vh; max-height:90dvh; border-radius:22px; padding:0; overflow-y:auto; overscroll-behavior:contain;
+  box-shadow:0 16px 70px #010813a6;
 }
-#feeDialog::backdrop { background:rgba(1,8,17,.78); }
-#feeDialog input, #feeDialog select { font-size:16px; min-width:0; }
-#feeDialog .editor-grid label { min-width:0; }
-#feeDialog .editor-actions { justify-content:flex-end; margin-bottom:0; }
-#feeDialog #cancelFee { background:transparent; border-color:#36506e; color:#cee0ef; }
-#feeDialog button[type="submit"] { background:var(--g); color:#08281d; font-weight:700; }
-#feeError, #feeFeedback { font-size:13px; }
-@media(max-width:980px) {
-  .account-jumps a { padding:10px; font-size:12px; }
-  #managementFees .tbl { border:0; overflow:visible; }
-  #managementFees table, #managementFees tbody { display:block; }
+.fee-sheet::backdrop { background:#020910bb; backdrop-filter:blur(4px); }
+.sheet-head,.sheet-foot { background:var(--p); position:sticky; z-index:1; }
+.sheet-head { padding:14px 16px 14px 22px; border-bottom:1px solid var(--l); top:0; }
+.sheet-head h2 { overflow-wrap:anywhere; }
+.sheet-foot { border-top:1px solid var(--l); bottom:0; padding:14px 22px; }
+#managementFees .sheet-close { border:none; background:var(--surface); padding:0; width:44px; flex:none; border-radius:50%; }
+.sheet-body { padding:18px 22px 22px; }
+.sheet-body h3 { font-size:15px; margin:21px 0 10px; }
+.sheet-body h3 small { font-size:13px; color:var(--m); font-weight:400; margin-left:5px; }
+.fee-sheet .action-primary { width:100%; }
+.fee-sheet .editor-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 12px; }
+.fee-sheet .editor-grid label,.fee-sheet .editor-grid input { min-width:0; }
+.fee-sheet .editor-grid input[type=month] { padding-inline:7px; }
+.coverage-preview,#receiptPeriod {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+  margin-top:16px; padding:12px 14px; border:1px solid #2a4f50; background:#112e33; color:#a8efda; border-radius:12px;
+}
+#feePreview { white-space:pre-line; font-size:14px; line-height:1.85; margin:0; }
+#managementFees #nextFeePeriod { color:#9ceacf; padding-inline:11px; background:#17433e; border-color:#2c6257; }
+#receiptPeriod { margin:0 0 16px; }
+#receiptPeriod strong { font-size:18px; color:#e7fff8; }
+.pick-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+#managementFees .pick-options button { min-height:64px; background:#102337; border:1px dashed #557795; }
+.pick-options .ui-icon { color:var(--g); width:22px; height:22px; }
+.sheet-body .pick-help { margin:8px 0 14px; }
+.picked-file,#receiptViewer { margin:12px 0; padding:10px; background:var(--inset); border-radius:12px; font-size:14px; overflow-wrap:anywhere; }
+#receiptViewer { scroll-margin-top:82px; }
+.fee-sheet img { width:100%; max-height:38vh; display:block; object-fit:contain; border-radius:8px; margin:5px auto; }
+#managementFees :is([data-remove],.media-title button) { background:none; border:0; padding:6px; white-space:nowrap; color:#acd5ff; }
+.media-actions { margin-top:8px; }
+.media-actions a { flex:1; padding-inline:8px; }
+#receiptHistory p { text-align:center; color:var(--m); border-top:1px solid var(--l); padding:18px 0; font-size:14px; }
+#managementFees [data-view-receipt] { text-align:left; width:100%; justify-content:flex-start; padding:13px; gap:12px; margin-bottom:8px; background:var(--inset); border:1px solid var(--l); }
+[data-view-receipt] .ui-icon:first-child { color:var(--g); }
+[data-view-receipt] .ui-icon:last-child { color:var(--m); margin-left:auto; }
+[data-view-receipt] span { min-width:0; }
+[data-view-receipt] small { display:block; margin-top:6px; font-size:12px; color:var(--m); font-weight:450; overflow-wrap:anywhere; }
+
+@media(max-width:1260px){
+  #managementFees .tbl { overflow:visible; border:none; }
+  #managementFees table { display:block; }
   #managementFees thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-  #managementFees tbody { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(268px,100%),1fr)); gap:10px; }
-  #managementFees tr {
-    display:grid; grid-template-columns:1fr auto; align-items:center; gap:8px;
-    padding:14px; background:#0a1626; border:1px solid var(--l); border-radius:13px;
+  #managementFeeRows { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(305px,100%),1fr)); gap:14px; }
+  #managementFeeRows tr {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto auto auto;
+    align-items:center; align-content:start; gap:9px; min-width:0;
+    background:var(--inset); border-radius:15px; border:1px solid var(--l); padding:16px;
   }
-  #managementFees td { border:0; padding:0; }
-  #managementFees td:first-child, #managementFees .money { font-size:16px; }
-  #managementFees td:nth-child(n+3) { grid-column:1/-1; display:flex; gap:8px; justify-content:space-between; text-align:right; }
-  #managementFees td[data-label]::before { content:attr(data-label); color:#9eb4cb; font-size:12px; flex-shrink:0; }
-  #managementFees td.fee-action { width:auto; justify-content:end; }
-  #managementFees .fee-action button { min-height:40px; width:100%; }
+  #managementFees .tbl tr td:nth-child(n) { min-width:0; max-width:none; border:none; padding:0; }
+  #managementFees .tbl tr td:nth-child(1) { font-size:18px; }
+  #managementFees .tbl tr td.money { font-size:18px; }
+  #managementFees .tbl tr td:nth-child(n+3):nth-child(-n+5) {
+    grid-column:1/-1; display:flex; justify-content:space-between; gap:10px; text-align:right;
+  }
+  #managementFees .tbl tr td[data-label]::before { content:attr(data-label); color:var(--m); flex:none; }
+  #managementFees .tbl tr td:nth-child(3) { padding-top:10px; border-top:1px solid var(--l); margin-top:2px; }
+  #managementFees .tbl .fee-files { display:flex; gap:8px; margin-top:5px; }
+  #managementFees .fee-action { margin-top:5px; }
+  #managementFees .fee-files button,.fee-action button { width:100%; }
+  .fee-files small { white-space:nowrap; }
+  .fee-readonly { text-align:right; width:100%; }
+  body:not(.can-edit) .fee-files,body.supervisor-view .fee-files { grid-column:1/-1; }
+  .fee-readonly::before { content:"收據"; float:left; }
 }
-@media(max-width:420px) {
-  .account-jumps { gap:5px; }
-  .account-jumps a { flex:auto; text-align:center; padding-inline:5px; }
-  #managementFees { padding:14px; }
-  #managementFees .fee-heading { flex-wrap:wrap; }
+@media(max-width:1160px){
+  #weeklyPending .responsive-ledger td:has(.copy-actions),#weeklyPending .responsive-ledger .pay-editor-cell { padding-left:0; }
+  #weeklyPending .responsive-ledger td:has(.copy-actions)::before,#weeklyPending .responsive-ledger .pay-editor-cell::before { display:none; }
+  .pay-editor-action { justify-content:space-between; align-items:flex-end; text-align:left; margin:0; }
+  .pay-editor-action .meta { width:100%; }
+  .copy-actions { display:grid; grid-template-columns:1fr 1fr; min-width:0; }
+  .finance-page .receipt-links { justify-content:flex-end; min-width:0; }
+  .finance-page .receipt-link { white-space:normal; word-break:break-word; }
+  .pay-editor-action label { flex:1; min-width:120px; }
+  .pay-editor-action input { width:100%; }
+}
+@media(max-width:680px){
+  .finance-page .top { flex-wrap:nowrap; }
+  .finance-page .top .chip { font-size:10px; padding:5px 8px; }
+  .finance-page .top h1 { font-size:24px; }
+  .cycle-line { font-size:13px; margin-top:3px; }
+  .finance-overview { padding:13px 0; margin:14px 0 12px; gap:0; border-radius:14px; grid-template-columns:1.1fr 1.1fr .88fr; }
+  .finance-overview .st { padding:0 12px; }
+  .finance-overview .st span { font-size:12px; }
+  .finance-overview .st b { font-size:clamp(17px,4.7vw,22px); }
+  .account-jumps { margin:0 0 10px; }
+  .account-jumps a { gap:5px; font-size:14px; }
+  .account-jumps svg { width:17px; }
+  .finance-page .panel { margin-bottom:12px; }
+  .ledger-edit { padding:3px 13px; }
+  .petty-head { flex-wrap:wrap; gap:2px; }
+  .petty-head .meta { border:none; padding:0; margin:0; }
+  #managementFees { padding:6px 0 0; border:0; background:transparent; }
+  #managementFees .fee-heading { gap:5px; }
+  .fee-tools { gap:8px; margin:14px 0; }
+  #managementFees button { padding-inline:12px; }
+  #managementFees .tbl tr { background:var(--p); }
+  #managementFeeRows { gap:12px; }
+  #receiptSummary { margin-top:1px; }
+  .finance-page .panel h2 { font-size:18px; }
+  #managementFees .fee-files button { font-size:15px; }
+  #managementFees .fee-note { margin-inline:3px; }
+  .fee-sheet {
+    width:100%; margin:auto 0 0; border:0; border-radius:22px 22px 0 0;
+    max-height:94vh; max-height:94dvh; padding-bottom:var(--bottom);
+  }
+  .sheet-body { padding:16px; }
+  .sheet-head { padding:10px 12px 10px 16px; }
+  .sheet-foot { padding:12px 16px calc(12px + var(--bottom)); }
+  #feeDialog { padding-bottom:0; }
+  #managementFees .action-primary { padding-inline:10px; gap:4px; }
+  #managementFees .fee-sheet .action-primary { font-size:16px; min-height:48px; }
+  .fee-sheet .editor-grid { gap:12px 10px; }
+}
+@media(max-width:375px){
+  .finance-page .top .chip { border:none; background:none; padding:0; max-width:150px; white-space:normal; text-align:right; }
+  .finance-page .top h1 { font-size:22px; }
+  .finance-overview .st { padding:0 7px; }
+  .finance-overview .st b { font-size:16px; }
+  .account-jumps a { font-size:13px; }
+  #receiptSummary { font-size:12px; }
+  #managementFees button .ui-icon { width:16px; }
+  .fee-sheet .editor-grid { grid-template-columns:1fr; }
+  .fee-sheet .pick-options button { flex-direction:column; }
+  .copy-actions { display:flex; flex-direction:column; }
+  .pay-editor-action label,.pay-editor-action button { flex:1 0 100%; }
 }
