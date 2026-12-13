@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self'; form-action 'none'; base-uri 'none'">
+<title>家總管｜管理費初始資料加密</title>
+<link rel="stylesheet" href="public-style.css">
+<link rel="stylesheet" href="secure-style.css">
+<main class="main">
+  <section class="panel">
+    <h1>管理費初始資料加密</h1>
+    <p>僅在這台已解鎖的裝置加密，不會上傳或異動帳務。</p>
+    <label>每行依序填入物件、每期金額、週期月數、已繳至年月，以逗號分隔。
+      <textarea id="fees" class="secure-input" rows="8" autocomplete="off" spellcheck="false"></textarea>
+    </label>
+    <button id="encrypt" class="unlock-btn">產生加密資料</button>
+    <p role="status" id="result"></p>
+    <pre id="encrypted"></pre>
+  </section>
+</main>
+<script src="secure-data.js"></script>
+<script src="trusted-device.js"></script>
+<script>
+"use strict";
+const fees=document.getElementById("fees"), result=document.getElementById("result");
+const output=document.getElementById("encrypted");
+const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes)));
+document.getElementById("encrypt").onclick=async()=>{
+  output.textContent="";
+  try{
+    const key=await HouseTrusted.getVaultKey();
+    if(!key)throw Error("請先在家總管解鎖這台裝置。");
+    await HouseTrusted.decryptVaultWithKey(HOUSE_VAULT,key);
+    const rows=fees.value.trim().split(/\r?\n/).map(line=>{
+      const cols=line.split(",").map(v=>v.trim());
+      const [property_label,amt,period,paid_through]=cols;
+      if(cols.length!==4||!property_label||property_label.length>200||!/^[1-9]\d{0,7}$/.test(amt)||
+        !["1","2","3","12"].includes(period)||!/^20\d\d-(0[1-9]|1[0-2])$/.test(paid_through))
+        throw Error("請確認物件、金額、週期月數及 YYYY-MM 格式。");
+      return {id:"mf-"+crypto.randomUUID(),kind:"management_fee",property_label,amount:Number(amt),period_months:Number(period),paid_through};
+    });
+    const data={type:"management-fees-v1",rows};
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(JSON.stringify(data)));
+    const sealed={v:1,iv:b64(iv),ct:b64(ct)};
+    const check=await HouseTrusted.decryptVaultWithKey(sealed,key);
+    if(JSON.stringify(check)!==JSON.stringify(data))throw Error("加密驗證未通過。");
+    fees.value="";
+    result.textContent=rows.length+" 筆管理費已加密並完成解密驗證。";
+    output.textContent=JSON.stringify(sealed);
+  }catch(error){result.textContent=error.message}
+};
+</script>
+</html>
