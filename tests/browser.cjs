@@ -4,6 +4,7 @@ const path = require('node:path');
 const http = require('node:http');
 const assert = require('node:assert/strict');
 const { checkVacancyPage } = require('./vacancy-browser.cjs');
+const { checkManagementFees } = require('./management-fees-browser.cjs');
 const root = path.resolve(__dirname, '..');
 
 const server = http.createServer((req,res)=>{
@@ -321,6 +322,7 @@ async function main(){
     assert.match(historyCheck.vendorCopy,/銀行帳號：末四碼 1234/);
     assert.match(historyCheck.pettyCopy,/付款狀態：已記帳/);
 
+    await checkManagementFees(p,origin+'/weekly-accounting.html');
     await p.goto(origin+'/weekly-accounting.html');
     await p.waitForLoadState('networkidle');
     const pendingCheck=await p.evaluate(async()=>{

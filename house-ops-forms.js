@@ -303,7 +303,7 @@ function setSession(next){
  session=next;
  paintAccess();paintAccounts();paintCheckouts();paintPetty();masterHint();
 }
-window.HouseOpsForms={setSession,paintAccess};
+window.HouseOpsForms={setSession,paintAccess,isEditor};
 window.addEventListener("house-ops-live-state",paintAccess);
 if(form){
  form.addEventListener("submit",async e=>{

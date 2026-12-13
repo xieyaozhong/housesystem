@@ -215,6 +215,57 @@ test("New and edited vendor accounts synchronize ciphertext to a supervisor",asy
   amount:1,settlement_date:"2026-11-10"}),/唯讀/);
 });
 
+test("Management fee coverage syncs as encrypted overrides without creating payments or touching bank data",async()=>{
+ const key=await webcrypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+ const admin=fixture(),session=admin.state(key);
+ await admin.live.connect(session);await online(admin.live);
+ const ledgers=s=>JSON.stringify([s.ops.weekly_accounts,s.ops.checkouts,s.finance.accounts]);
+ const before=ledgers(session);
+ const data={property_label:" 測試大樓 ",amount:"1234",period_months:"2",paid_through:"2031-12"};
+ const patch=await admin.live.saveManagementFee(data);
+ const id=patch.key;
+ assert.match(id,/^mf-[a-f0-9-]{36}$/);
+ assert.equal(patch.kind,"account");
+ assert.deepEqual({...session.ops.management_fees[0]},
+  {id,kind:"management_fee",property_label:"測試大樓",amount:1234,period_months:2,paid_through:"2031-12"});
+ const ciphertext=[...admin.store.values()][0];
+ assert.equal(ciphertext.type,"ops-edit-v1");
+ assert.doesNotMatch(JSON.stringify(ciphertext),/測試大樓|2031-12|management_fee/);
+ await admin.live.saveManagementFee({...data,id,amount:1456,paid_through:"2032-02"});
+ assert.equal(admin.store.size,1);
+ const updated=[...admin.store.values()][0];
+ assert.notEqual(updated.ct,ciphertext.ct);
+ assert.equal(session.ops.management_fees.length,1);
+ assert.equal(session.ops.management_fees[0].amount,1456);
+ assert.equal(ledgers(session),before);
+ assert.equal(admin.getPetty().length,0);
+ await assert.rejects(admin.live.saveAccount({id,party:"商家",description:"測試",amount:100,settlement_date:"2032-01-01"}),/帳務編號/);
+ const viewer=fixture("guest",{sharedStore:admin.store}),second=viewer.state(key);
+ await viewer.live.connect(second);await online(viewer.live);
+ assert.equal(second.ops.management_fees.length,1);
+ assert.equal(second.ops.management_fees[0].paid_through,"2032-02");
+ assert.equal(ledgers(second),before);
+ await assert.rejects(viewer.live.saveManagementFee({...data,id}),/唯讀/);
+ assert.equal([...admin.store.values()][0],updated);
+});
+
+test("Only valid property, whole-dollar fee, period and paid-through month can be saved",async()=>{
+ const key=await webcrypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+ const x=fixture(),session=x.state(key);await x.live.connect(session);await online(x.live);
+ const data={id:"mf-"+webcrypto.randomUUID(),property_label:"範例物件",amount:800,period_months:1,paid_through:"2030-01"};
+ assert.throws(()=>x.live.normalizeManagementFee({...data,id:""}),/管理費編號/);
+ for(const months of [1,2,3,12]){
+  assert.equal(x.live.normalizeManagementFee({...data,period_months:String(months)}).period_months,months);
+ }
+ for(const bad of [{id:"vendor-test"},{property_label:" "},{amount:0},{amount:-1},{amount:5.25},{amount:NaN},
+  {period_months:0},{period_months:4},{period_months:true},{paid_through:"1999-12"},{paid_through:"2100-01"},
+  {paid_through:"2030-00"},{paid_through:"2030-13"},{paid_through:"2030-03-01"}]){
+  await assert.rejects(x.live.saveManagementFee({...data,...bad}));
+ }
+ assert.equal(x.store.size,0);
+ assert.equal(session.ops.management_fees,undefined);
+});
+
 test("Checkout creates linked refund and vacancy; editing after payment resets stale paid date",async()=>{
  const key=await webcrypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
  const admin=fixture(),state=admin.state(key);await admin.live.connect(state);await online(admin.live);

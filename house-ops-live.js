@@ -270,6 +270,14 @@ function applyPatch(session,p){
   if(existing)Object.assign(existing,row);else ledger.entries.push({...row});
   if(p.updated_at>String(ledger.updated_at||""))ledger.updated_at=p.updated_at;
   window.HOUSE_PETTY_CASH_DATA=ledger;
+ }else if(p.kind==="account"&&p.changes?.row?.kind==="management_fee"){
+  // Older clients ignore non-vendor account rows. Coverage never creates a payable.
+  if(p.changes.row.id!==p.key)return;
+  let fee;
+  try{fee=normalizeManagementFee(p.changes.row)}catch{return}
+  const fees=(ops.management_fees||=[]);
+  const index=fees.findIndex(x=>x.id===fee.id);
+  if(index===-1)fees.push(fee);else fees[index]=fee;
  }else if(p.kind==="account"){
   const row=p.changes?.row;
   if(!row||row.id!==p.key||row.kind!=="vendor")return;
@@ -586,10 +594,30 @@ async function savePayment(data){
  return save({v:1,kind:"payment",key:id,updated_at:nextTimestamp(),
   changes:{status:statusValue,paid_date:statusValue==="paid"?paidDate:""}});
 }
+function normalizeManagementFee(data){
+ const id=data?.id;
+ if(typeof id!=="string"||!/^mf-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))throw Error("管理費編號不正確");
+ const property_label=typeof data.property_label==="string"?safeText(data.property_label,200):"";
+ if(!property_label)throw Error("請輸入管理費物件名稱");
+ const amount=typeof data.amount==="string"?Number(data.amount):data.amount;
+ if(!Number.isInteger(amount)||amount<1||amount>100000000)throw Error("每期管理費必須為 1 至 100,000,000 元的整數");
+ const period_months=typeof data.period_months==="string"?Number(data.period_months):data.period_months;
+ if(![1,2,3,12].includes(period_months))throw Error("請選擇管理費繳費週期");
+ const paid_through=data.paid_through;
+ if(typeof paid_through!=="string"||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(paid_through))throw Error("請填寫有效的已繳截止年月");
+ return {id,kind:"management_fee",property_label,amount,period_months,paid_through};
+}
+async function saveManagementFee(data){
+ writable();
+ const id=data.id||("mf-"+crypto.randomUUID());
+ const row=normalizeManagementFee({...data,id});
+ return save({v:1,kind:"account",key:id,updated_at:nextTimestamp(),changes:{row}});
+}
 async function saveAccount(data){
  const originalId=String(data.id||"").trim();
  const id=originalId||("vendor-web-"+Date.now()+"-"+Math.random().toString(36).slice(2,8));
- if(!/^[A-Za-z0-9_.-]{1,150}$/.test(id))throw Error("帳務編號格式不正確");
+ // Firestore document IDs use a normalized key shared by all account subtypes.
+ if(!/^[A-Za-z0-9_.-]{1,150}$/.test(id)||/^MF[A-F0-9]{32}$/.test(norm(id)))throw Error("帳務編號格式不正確");
  if(originalId&&s?.ops?.weekly_accounts?.some(x=>x.id===id&&x.kind!=="vendor"))throw Error("退租退款請至退租頁面修改");
  const party=safeText(data.party,150),item=safeText(data.description,1200),property=safeText(data.property_label,200);
  if(!party||!item)throw Error("請輸入收款人與項目說明");
@@ -713,7 +741,7 @@ async function saveVacancyOrder(order){
  return save({v:1,kind:"vacancy_order",key:"global",updated_at:nextTimestamp(),
   changes:{order:keys}});
 }
-window.HouseOpsLive={connect,prepare,getStatus:()=>({...state}),login,logout,configure,saveRoom,savePayment,saveAccount,saveCheckout,savePetty,saveVacancyOrder,deleteVacancy,calculateCheckout,checkoutAvailability,refundFormula,refundFormulaFromRecord,
+window.HouseOpsLive={connect,prepare,getStatus:()=>({...state}),login,logout,configure,saveRoom,savePayment,saveAccount,saveManagementFee,normalizeManagementFee,saveCheckout,savePetty,saveVacancyOrder,deleteVacancy,calculateCheckout,checkoutAvailability,refundFormula,refundFormulaFromRecord,
  defaultEmail:DEFAULT_EDITOR,defaultFirebaseConfig:()=>({...DEFAULT_FIREBASE_CONFIG}),rememberOnThisDevice:()=>localStorage.getItem(REMEMBER_KEY)!=="no"};
 for(const name of ["unlock","auto","loadWithKey"]){
  const original=api[name];
