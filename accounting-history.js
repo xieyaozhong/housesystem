@@ -145,7 +145,7 @@
   }
   async function render(s){
     session=s;entries=normalize(s);
-    $("lock").style.display="none";
+    HouseUI.dismissLock();
     $("updated").textContent="● 更新 "+new Date(s.ops.updated_at).toLocaleString("zh-TW");
     buildCycleOptions();paint();
   }

@@ -11,7 +11,10 @@ body {
   background:var(--b); font-family:inherit; font-variant-numeric:tabular-nums;
   -webkit-font-smoothing:antialiased; line-height:1.5;
 }
-body:has(dialog[open]),body:has(.lock:not([style*="display: none"])) { overflow:hidden; }
+/* Keep the page itself scrollable. WebKit can leave the previous overflow
+   in effect when a selector depends on the lock's inline style string. */
+#lock:not([hidden]) + :is(.app,.home) { display:none; }
+body:has(dialog[open]) { overflow:hidden; }
 a,button,summary { touch-action:manipulation; cursor:pointer; -webkit-tap-highlight-color:transparent; }
 button,select,input,textarea { font:inherit; color:inherit; min-width:0; }
 button:disabled { opacity:.55; cursor:default; }
@@ -66,7 +69,7 @@ button:active:not(:disabled),.homecard:active { transform:translateY(1px); }
 .tbl tr:last-child td { border-bottom:0; }
 .tbl td.money { font-size:15px; white-space:nowrap; }
 .tbl tbody tr:hover { background:#15263a; }
-.lock { background:radial-gradient(ellipse at 50% 10%,#163345,#09131f 65%); overflow-y:auto; }
+.lock { background:radial-gradient(ellipse at 50% 10%,#163345,#09131f 65%); overflow-y:auto; overscroll-behavior:contain; }
 .lockbox { background:var(--p); border:1px solid var(--l); padding:28px; border-radius:22px; box-shadow:0 28px 90px #02071055; }
 .lockbox>.ui-icon { width:42px; height:42px; padding:9px; margin-bottom:20px; }
 .lockbox h2 { margin:6px 0; }

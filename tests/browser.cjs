@@ -5,6 +5,7 @@ const http = require('node:http');
 const assert = require('node:assert/strict');
 const { checkVacancyPage } = require('./vacancy-browser.cjs');
 const { checkManagementFees } = require('./management-fees-browser.cjs');
+const { checkMobileScroll } = require('./scroll-browser.cjs');
 const root = path.resolve(__dirname, '..');
 
 const server = http.createServer((req,res)=>{
@@ -21,6 +22,10 @@ async function main(){
   const browser=await chromium.launch({headless:true});
   try{
     await checkVacancyPage(browser, origin + '/vacancy.html');
+    const phone = await browser.newPage({viewport:{width:392,height:585},isMobile:true,hasTouch:true});
+    await phone.goto(origin+'/weekly-accounting.html');
+    await checkMobileScroll(phone);
+    await phone.close();
     const p=await browser.newPage({viewport:{width:390,height:844}});
     for(const name of ['index.html','vacancy.html','checkout.html','weekly-accounting.html','accounting-history.html']){
       await p.goto(origin+'/'+name);

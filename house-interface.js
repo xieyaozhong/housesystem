@@ -30,7 +30,13 @@
     svg.append(path);
     return svg;
   }
-  window.HouseUI={icon};
+  function dismissLock(){
+    const lock=document.getElementById("lock");
+    if(lock.hidden)return;
+    if(lock.contains(document.activeElement))document.activeElement.blur();
+    lock.hidden=true;
+  }
+  window.HouseUI={icon,dismissLock};
   for(const node of document.querySelectorAll("[data-icon]"))node.prepend(icon(node.dataset.icon));
   const modules=["rooms","out","wallet","history"];
   for(const parent of [".side .nav a",".homecard"]){
@@ -79,7 +85,10 @@
       else link.removeAttribute("aria-current");
     }
     for(const panel of document.querySelectorAll("[data-ledger-panel]")){
-      panel.hidden=panel.dataset.ledgerPanel!==target.hash.slice(1);
+      const hide=panel.dataset.ledgerPanel!==target.hash.slice(1);
+      // Back/forward navigation must not leave an invisible modal blocking touch.
+      if(hide&&!panel.hidden)panel.querySelectorAll("dialog[open]").forEach(dialog=>dialog.close());
+      panel.hidden=hide;
     }
   }
   nav.addEventListener("click",event=>{
